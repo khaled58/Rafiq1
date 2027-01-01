@@ -28,8 +28,8 @@
 	<string>يستخدم رَفيق الكاميرا لتصوير السؤال وإرساله إلى Gemini لحله.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>يستخدم رَفيق الصورة التي تختارها لإرسالها إلى Gemini مع سؤالك.</string>
-	<key>UILaunchScreen</key>
-	<dict/>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

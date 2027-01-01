@@ -11,12 +11,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.khaled.rafiq
         INFOPLIST_FILE: Rafiq/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  RafiqUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: Rafiq }]
+    settings:
+      base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.khaled.rafiq.uitests, SWIFT_VERSION: "5.9" }
 schemes:
   Rafiq:
     build: { targets: { Rafiq: all } }
+    test: { targets: [RafiqUITests] }
     archive: { config: Release }

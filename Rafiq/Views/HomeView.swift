@@ -23,6 +23,7 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
+            GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 16) {
                     if let error {
@@ -37,14 +38,15 @@ struct HomeView: View {
                     } else if let current {
                         answerCard(current)
                     } else {
-                        welcome
+                        welcome(compact: geo.size.height < 480)
                     }
                 }
                 .padding(16)
                 .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: current == nil ? .center : .top)
             }
             .scrollDismissesKeyboard(.interactively)
+            }
             .background(Theme.ink.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) { composer }
             .navigationTitle("رَفيق")
@@ -84,17 +86,19 @@ struct HomeView: View {
         .tint(mode.tint)
     }
 
-    private var welcome: some View {
-        VStack(spacing: 14) {
+    private func welcome(compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 14) {
             Image(systemName: mode.icon)
-                .font(.system(size: 52, weight: .light))
+                .font(.system(size: compact ? 30 : 52, weight: .light))
                 .foregroundStyle(mode.tint)
-                .frame(width: 120, height: 120)
+                .frame(width: compact ? 68 : 120, height: compact ? 68 : 120)
                 .background(mode.tint.opacity(0.14), in: Circle())
-            Text(mode.title).font(.largeTitle.bold())
-            Text(mode.hint).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text(mode.title).font(compact ? .title2.bold() : .largeTitle.bold())
+            Text(mode.hint)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 48)
     }
 
     private func answerCard(_ session: Session) -> some View {
@@ -124,6 +128,8 @@ struct HomeView: View {
                     Spacer()
                     Button("جديد", systemImage: "plus") { current = nil }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(minHeight: 44)
             }
             .card()
@@ -132,21 +138,25 @@ struct HomeView: View {
 
     private var composer: some View {
         VStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(RafiqMode.allCases) { item in
-                        Button {
-                            mode = item
-                        } label: {
-                            Label(item.title, systemImage: item.icon)
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 40)
-                                .foregroundStyle(mode == item ? Theme.ink : Color.white)
-                                .background(mode == item ? item.tint : Theme.surface, in: Capsule())
+            HStack(spacing: 6) {
+                ForEach(RafiqMode.allCases) { item in
+                    Button {
+                        mode = item
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: item.icon).font(.body).frame(height: 22)
+                            Text(item.title)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
-                        .accessibilityAddTraits(mode == item ? .isSelected : [])
+                        .padding(.horizontal, 2)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .foregroundStyle(mode == item ? Theme.ink : Color.white)
+                        .background(mode == item ? item.tint : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
                     }
+                    .accessibilityLabel(item.title)
+                    .accessibilityAddTraits(mode == item ? .isSelected : [])
                 }
             }
             if let image, let preview = UIImage(data: image) {
@@ -166,6 +176,7 @@ struct HomeView: View {
                 TextField(mode.prompt, text: $input, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($focused)
+                    .accessibilityIdentifier("input")
                     .padding(12)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
                 Button(action: send) {
@@ -184,6 +195,7 @@ struct HomeView: View {
         .frame(maxWidth: 680)
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func send() {

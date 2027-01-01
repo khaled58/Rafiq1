@@ -7,7 +7,7 @@ enum RafiqMode: String, CaseIterable, Identifiable, Codable {
 
     private var info: (title: String, icon: String, prompt: String, hint: String) {
         switch self {
-        case .exam: ("الاختبارات", "camera.viewfinder", "صوّر السؤال أو اكتبه", "أفرّغ السؤال، وأعرض المعطيات والخطوات ثم النتيجة والفخاخ.")
+        case .exam: ("الاختبارات", "camera.viewfinder", "اكتب سؤالك", "أفرّغ السؤال، وأعرض المعطيات والخطوات ثم النتيجة والفخاخ.")
         case .debate: ("النقاش", "bubble.left.and.bubble.right", "اكتب رأيك وسأختبره", "أطرح اعتراضات واقعية وأكشف نقاط الضعف بلا مجاملة.")
         case .quick: ("سؤال سريع", "bolt", "اسأل أي شيء", "إجابة مركزة ومباشرة.")
         case .poetry: ("القصيد", "quote.opening", "الصق أبياتك هنا", "أراجع القافية وتوازن الصدر والعجز وأقترح بدائل.")

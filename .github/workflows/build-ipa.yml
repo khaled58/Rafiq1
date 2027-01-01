@@ -29,20 +29,24 @@ jobs:
           ditto -c -k --keepParent build/Rafiq.xcarchive out/Rafiq-unsigned.xcarchive.zip
           echo "Compiler warnings: $(grep -c '\.swift:.*warning:' build.log || true)" > out/warnings.txt
           grep '\.swift:.*warning:' build.log >> out/warnings.txt || true
-      - name: Simulator smoke test
-        continue-on-error: true
+      - name: UI tests on several screen sizes
         run: |
-          xcodebuild build -project Rafiq.xcodeproj -scheme Rafiq -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -quiet
-          for kind in iPhone iPad; do
-            ID=$(xcrun simctl list devices available | grep -m1 " $kind" | grep -oE '[0-9A-F-]{36}')
-            xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
-            xcrun simctl install "$ID" build/sim/Build/Products/Debug-iphonesimulator/Rafiq.app
-            xcrun simctl launch "$ID" com.khaled.rafiq
-            sleep 25
-            xcrun simctl io "$ID" screenshot "out/screen-$kind.png"
-            xcrun simctl shutdown "$ID"
+          xcodebuild build-for-testing -project Rafiq.xcodeproj -scheme Rafiq -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim -quiet
+          PROMAX=$(xcrun simctl list devicetypes | grep -E '^iPhone [0-9]+ Pro Max' | tail -1 | sed 's/ (com.*//')
+          passed=0
+          for NAME in "iPhone SE (3rd generation)" "iPhone 13 mini" "$PROMAX" "iPad (A16)"; do
+            ID=$(xcrun simctl create "t" "$NAME") || { echo "SKIPPED $NAME" >> out/tests.txt; continue; }
+            SLUG=$(echo "$NAME" | tr -cd 'A-Za-z0-9')
+            if TEST_RUNNER_SHOT="$PWD/out/$SLUG" xcodebuild test-without-building -project Rafiq.xcodeproj -scheme Rafiq \
+                 -destination "id=$ID" -derivedDataPath build/sim > "test-$SLUG.log" 2>&1; then
+              echo "PASSED $NAME" >> out/tests.txt; passed=$((passed+1))
+            else
+              echo "FAILED $NAME" >> out/tests.txt; grep -E 'error:|failed' "test-$SLUG.log" | head -20
+            fi
+            xcrun simctl delete "$ID"
           done
+          cat out/tests.txt
+          ! grep -q FAILED out/tests.txt && [ $passed -ge 3 ]
       - uses: actions/upload-artifact@v4
         with:
           name: Rafiq-unsigned-archive
@@ -86,4 +90,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" out/*.ipa out/*.zip out/*.txt $(ls out/*.png 2>/dev/null) --title "Rafiq build ${{ github.run_number }}" --notes "Unsigned IPA - sign it before installing on a real iPhone."
+        run: gh release create "build-${{ github.run_number }}" out/*.ipa out/*.zip out/*.txt out/*.png --title "Rafiq build ${{ github.run_number }}" --notes "Unsigned IPA - sign it before installing on a real iPhone."
