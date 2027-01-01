@@ -1,0 +1,89 @@
+name: Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      CERT_P12_BASE64: ${{ secrets.CERT_P12_BASE64 }}
+      CERT_PASSWORD: ${{ secrets.CERT_PASSWORD }}
+      PROVISION_PROFILE_BASE64: ${{ secrets.PROVISION_PROFILE_BASE64 }}
+      TEAM_ID: ${{ secrets.TEAM_ID }}
+      BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: brew install xcodegen && xcodegen generate
+      - name: Unsigned archive and IPA
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Rafiq.xcodeproj -scheme Rafiq -destination 'generic/platform=iOS' \
+            -archivePath build/Rafiq.xcarchive CODE_SIGNING_ALLOWED=NO | tee build.log
+          mkdir -p out/Payload
+          cp -R build/Rafiq.xcarchive/Products/Applications/Rafiq.app out/Payload/
+          (cd out && zip -qry Rafiq-unsigned.ipa Payload && rm -rf Payload)
+          ditto -c -k --keepParent build/Rafiq.xcarchive out/Rafiq-unsigned.xcarchive.zip
+          echo "Compiler warnings: $(grep -c '\.swift:.*warning:' build.log || true)" > out/warnings.txt
+          grep '\.swift:.*warning:' build.log >> out/warnings.txt || true
+      - name: Simulator smoke test
+        continue-on-error: true
+        run: |
+          xcodebuild build -project Rafiq.xcodeproj -scheme Rafiq -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -quiet
+          for kind in iPhone iPad; do
+            ID=$(xcrun simctl list devices available | grep -m1 " $kind" | grep -oE '[0-9A-F-]{36}')
+            xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
+            xcrun simctl install "$ID" build/sim/Build/Products/Debug-iphonesimulator/Rafiq.app
+            xcrun simctl launch "$ID" com.khaled.rafiq
+            sleep 25
+            xcrun simctl io "$ID" screenshot "out/screen-$kind.png"
+            xcrun simctl shutdown "$ID"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rafiq-unsigned-archive
+          path: out/
+      - name: Signed IPA (only when secrets exist)
+        if: env.CERT_P12_BASE64 != '' && env.PROVISION_PROFILE_BASE64 != '' && env.TEAM_ID != '' && env.BUNDLE_ID != ''
+        run: |
+          KC="$RUNNER_TEMP/sign.keychain-db"; KP=$(uuidgen)
+          echo "$CERT_P12_BASE64" | base64 -D > "$RUNNER_TEMP/cert.p12"
+          echo "$PROVISION_PROFILE_BASE64" | base64 -D > "$RUNNER_TEMP/p.mobileprovision"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" login.keychain-db
+          security cms -D -i "$RUNNER_TEMP/p.mobileprovision" > "$RUNNER_TEMP/p.plist"
+          PB=/usr/libexec/PlistBuddy
+          UUID=$($PB -c 'Print UUID' "$RUNNER_TEMP/p.plist")
+          NAME=$($PB -c 'Print Name' "$RUNNER_TEMP/p.plist")
+          for DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$DIR"; cp "$RUNNER_TEMP/p.mobileprovision" "$DIR/$UUID.mobileprovision"
+          done
+          METHOD=app-store-connect
+          if $PB -c 'Print ProvisionedDevices' "$RUNNER_TEMP/p.plist" >/dev/null 2>&1; then METHOD=release-testing; fi
+          if [ "$($PB -c 'Print Entitlements:get-task-allow' "$RUNNER_TEMP/p.plist")" = true ]; then METHOD=debugging; fi
+          if [ "$($PB -c 'Print ProvisionsAllDevices' "$RUNNER_TEMP/p.plist" 2>/dev/null)" = true ]; then METHOD=enterprise; fi
+          IDENTITY="Apple Distribution"; if [ $METHOD = debugging ]; then IDENTITY="Apple Development"; fi
+          xcodebuild archive -project Rafiq.xcodeproj -scheme Rafiq -destination 'generic/platform=iOS' \
+            -archivePath build/Signed.xcarchive PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" PROVISIONING_PROFILE_SPECIFIER="$NAME"
+          $PB -c "Add :method string $METHOD" -c "Add :teamID string $TEAM_ID" -c "Add :signingStyle string manual" \
+            -c "Add :provisioningProfiles dict" -c "Add :provisioningProfiles:$BUNDLE_ID string $NAME" "$RUNNER_TEMP/export.plist"
+          xcodebuild -exportArchive -archivePath build/Signed.xcarchive -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath signed
+          mv signed/*.ipa signed/Rafiq-signed.ipa
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('signed/Rafiq-signed.ipa') != ''
+        with:
+          name: Rafiq-signed
+          path: signed/Rafiq-signed.ipa
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" out/*.ipa out/*.zip out/*.txt $(ls out/*.png 2>/dev/null) --title "Rafiq build ${{ github.run_number }}" --notes "Unsigned IPA - sign it before installing on a real iPhone."
